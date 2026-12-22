@@ -1,0 +1,3 @@
+# 統一用 LF，避免 Windows 換行讓 Linux 腳本無法執行
+* text=auto eol=lf
+/board/codexos/rootfs-overlay/sbin/codex-init binary

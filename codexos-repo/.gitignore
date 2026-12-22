@@ -1,0 +1,9 @@
+# 建置產物（由 Buildroot 產生，不放進版本控制）
+/bzImage
+/vmlinux
+/rootfs.*
+/initramfs.cpio.gz
+/output/
+/build/
+*.o
+*.log
