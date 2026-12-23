@@ -2,9 +2,27 @@
 
 **CodexOS** 是一套專為自主程式碼代理人（Coding Agent）設計的極簡化 Linux 核心與快照型執行環境。透過深度裁剪 Linux 6.12 核心與自研輕量化 `PID 1` 初始化程式（`codex-init`），在 QEMU MicroVM（KVM）架構下實現百毫秒級冷啟動與極低記憶體開銷。
 
+## 專案進度（2026-12-23）
+
+| 目標 | 要求 | 實測 | 狀態 |
+| :--- | ---: | ---: | :---: |
+| 冷啟動（到提示字元） | < 500 ms | 137 ms | ✅ |
+| 閒置記憶體（未執行 Codex） | < 64 MB | 33.4 MB | ✅ |
+| 核心 `vmlinux` | < 10 MB | 8.12 MB | ✅ |
+| 基礎系統 BaseOS | < 30 MB | 2.8 MB | ✅ |
+| 狀態回滾 | < 50 ms | 1.2 ms（Codex 使用後 24.5 ms） | ✅ |
+
+**已完成：** 核心裁剪與 `initcall_debug` 分析、自研 PID 1、`eth0` 網路、OverlayFS 分層、Checkpoint／Rollback、Codex CLI 實際執行、與 Ubuntu VM 的對照測試。
+
+**尚未完成：**
+- [ ] 以真實帳號在裁剪後的核心上重新驗證 Codex（目前只通過自動測試）
+- [ ] Docker 對照組
+- [ ] `strace` 系統呼叫分析
+- [ ] Firecracker（目前使用 QEMU microvm）
+
 ---
 
-## 一、 核心檔案說明（位於 `D:\codeOS`）
+## 一、 核心檔案說明（位於 `D:\CodeOS`）
 
 | 檔案 / 目錄 | 用途說明 | 規格與特性 |
 | :--- | :--- | :--- |
@@ -12,35 +30,47 @@
 | **`rootfs.squashfs`** | 唯讀基礎根檔案系統（`BaseOS.sqfs`） | 內含靜態連結 `/sbin/codex-init`（PID 1）與 BusyBox 基礎工具（僅 2.7 MB） |
 | **`toolchain.squashfs`** | 開發工具層（Toolchain） | Python 3.12／pytest、GCC／make、Git（約 76 MB，可省略） |
 | **`codex.squashfs`** | Codex CLI 層 | OpenAI 官方 Rust 版 Codex CLI 0.180.0（約 131 MB，可省略） |
-| **`codexos-repo/`** | 系統原始碼與建置設定檔 | 包含 `codex-init.c`（PID 1 原始碼）與 `linux.defconfig` 核心設定 |
+| **`codexos-repo/`** | 系統原始碼與建置設定檔 | `codex-init.c`（PID 1）、`board/codexos/`（核心設定與補丁）、`scripts/`（建置、控制、測試）、`docs/`（測試數據） |
 
-### 取得映像檔
+### 取得專案
 
-`vmlinux` 與 `rootfs.squashfs` 已包含在 Git 儲存庫中。`toolchain.squashfs` 與 `codex.squashfs` 因為體積較大而沒有收錄，請執行以下指令產生（下載檔存放在 `downloads/`，解壓只使用記憶體）：
+需要 Ubuntu 24.04 或 WSL2，並支援 KVM（可用 `ls -l /dev/kvm` 確認）。
+
+本文以 `/mnt/d/CodeOS` 為專案目錄，若放在其他位置，請將指令中的路徑換成自己的：
 
 ```bash
-sudo apt install fakeroot squashfs-tools curl
+sudo apt install git python3 qemu-system-x86 fakeroot squashfs-tools curl
+git clone https://github.com/GH41318103/CodeOS.git /mnt/d/CodeOS
+```
+
+`vmlinux` 與 `rootfs.squashfs` 已包含在儲存庫中。`toolchain.squashfs` 與 `codex.squashfs` 因為體積較大而沒有收錄，請執行以下指令產生（會下載約 200 MB 到 `downloads/`，解壓只使用記憶體）：
+
+```bash
+cd /mnt/d/CodeOS
 bash codexos-repo/scripts/build_layers.sh
 ```
 
-如需重新取得 `vmlinux` 與 `rootfs.squashfs`，可用以下任一方式，並放在 `codexos-repo/` 的上一層資料夾。
-
-本文以 `/mnt/d/codeOS` 為專案目錄，若放在其他位置，請將指令中的路徑換成自己的：
+完成後的資料夾：
 
 ```text
-codeOS/
+CodeOS/
 ├── vmlinux
 ├── rootfs.squashfs
-└── codexos-repo/      ← 本儲存庫
+├── toolchain.squashfs   ← 由 build_layers.sh 產生
+├── codex.squashfs       ← 由 build_layers.sh 產生
+├── downloads/           ← 下載檔，可刪除
+└── codexos-repo/
 ```
+
+### 重新取得 `vmlinux` 與 `rootfs.squashfs`（選用）
 
 **方式一：下載現成的映像檔**
 
-若本專案的 GitHub **Releases** 頁面有提供，下載 `vmlinux` 與 `rootfs.squashfs`，放到上述位置即可。
+若本專案的 GitHub **Releases** 頁面有提供，下載後放到上述位置即可。
 
 **方式二：自行建置**
 
-需要 Ubuntu 24.04（或 WSL2）與網路連線。首次建置會下載並編譯完整工具鏈，請預留至少 15 GB 磁碟空間。
+首次建置會下載並編譯完整工具鏈，請預留至少 15 GB 磁碟空間。
 
 1. 安裝所需套件：
    ```bash
@@ -48,10 +78,9 @@ codeOS/
    sudo apt install build-essential gcc-14 g++-14 git wget cpio unzip rsync bc file \
      squashfs-tools qemu-system-x86
    ```
-2. 將本儲存庫下載到專案目錄，資料夾命名為 `codexos-repo`。
-3. 建置並複製映像檔：
+2. 建置並複製映像檔：
    ```bash
-   cd /mnt/d/codeOS
+   cd /mnt/d/CodeOS
    bash codexos-repo/scripts/build.sh && \
    cp -v $HOME/codexos-build/buildroot-2025.02/output/images/{vmlinux,rootfs.squashfs} .
    ```
@@ -64,7 +93,7 @@ codeOS/
 在 Windows 上開啟 **Ubuntu-24.04 (WSL2)** 終端機（或在 VS Code 中按 `Ctrl + ~` 開啟內建 WSL 終端機），切換至專案目錄：
 
 ```bash
-cd /mnt/d/codeOS
+cd /mnt/d/CodeOS
 ```
 
 ### 2. 啟動 QEMU MicroVM（一鍵進入系統）
@@ -81,7 +110,6 @@ python3 codexos-repo/scripts/codexosctl.py start
 python3 codexos-repo/scripts/codexosctl.py start --codex
 ```
 
-* 若 Host 設有環境變數 `OPENAI_API_KEY`，會自動傳入 VM，不會寫進映像檔。第一次使用請在 VM 內執行 `printenv OPENAI_API_KEY | codex login --with-api-key`。
 * `--mem 2048` 可調整記憶體（預設 1024 MB）；`--cmd "指令"` 可在開機後執行指定指令，結束後自動關機。
 * 只有 `vmlinux` 與 `rootfs.squashfs` 時也能開機，只是沒有開發工具與 Codex。
 
@@ -98,12 +126,26 @@ python3 codexos-repo/scripts/codexosctl.py start --codex
 ~ #
 ```
 
-### 4. Checkpoint 與 Rollback
+### 4. 登入 Codex
+
+以 `--codex` 啟動後選擇登入方式：
+
+* **ChatGPT 帳號：** 選 **2. Sign in with Device Code**，用瀏覽器開啟畫面上的網址並輸入代碼。若被拒絕，請先到 ChatGPT「設定 → 安全性與登入」最下方，開啟裝置代碼登入。選項 1 需要瀏覽器連回 VM，目前沒有設定連接埠轉送，請勿使用。
+* **API 金鑰：** 選 **3**，依用量計費。也可以在 Host 設定環境變數 `OPENAI_API_KEY`，它會傳入 VM 而不寫進映像檔；進入 shell 後執行：
+  ```sh
+  printenv OPENAI_API_KEY | codex login --with-api-key
+  ```
+
+登入資料只存在 VM 的記憶體，關機後需要重新登入。建議登入後立刻建立 checkpoint（見下一節），回滾時才能保留登入狀態。
+
+Codex 在 VM 內執行指令前不會逐一詢問（YOLO mode）。VM 沒有掛載 Host 的檔案，但可以連外網並存有登入資料，請勿用它處理來路不明的專案。
+
+### 5. Checkpoint 與 Rollback
 
 VM 執行時，在**另一個** WSL 終端機先切換資料夾，再依需要**逐行**執行：
 
 ```bash
-cd /mnt/d/codeOS/codexos-repo/scripts
+cd /mnt/d/CodeOS/codexos-repo/scripts
 ```
 
 儲存目前環境（名稱自訂）：
@@ -178,7 +220,7 @@ python3 codexosctl.py rollback
 
 ## 五、 修改 `codex-init.c` 後如何重新打包更新
 
-若修改了 `codexos-repo/codex-init.c`，在宿主機 `/mnt/d/codeOS` 執行以下指令即可靜態編譯並更新映像檔（請先在虛擬機輸入 `exit` 關機）。
+若修改了 `codexos-repo/codex-init.c`，在宿主機 `/mnt/d/CodeOS` 執行以下指令即可靜態編譯並更新映像檔（請先在虛擬機輸入 `exit` 關機）。
 編譯結果會直接寫入 `rootfs-overlay`，之後重新建置時才不會被舊版蓋掉：
 
 ```bash
@@ -199,47 +241,56 @@ mksquashfs /tmp/rootfs-work rootfs.squashfs -comp zstd -noappend -all-root -quie
 `build.sh` 會載入設定，並重新編譯 `codex-init.c`、核心與根檔案系統，完成後再把映像檔複製回來：
 
 ```bash
-bash /mnt/d/codeOS/codexos-repo/scripts/build.sh && \
-cp -v $HOME/codexos-build/buildroot-2025.02/output/images/{vmlinux,rootfs.squashfs} /mnt/d/codeOS/
+bash /mnt/d/CodeOS/codexos-repo/scripts/build.sh && \
+cp -v $HOME/codexos-build/buildroot-2025.02/output/images/{vmlinux,rootfs.squashfs} /mnt/d/CodeOS/
 ```
 
 若只想重建其中一部分，改用以下手動步驟：
 
 ### 1. 載入最新外部設定（必執行）
-讓 Buildroot 讀取 `/mnt/d/codeOS/codexos-repo` 內更新後的 `configs`：
+讓 Buildroot 讀取 `/mnt/d/CodeOS/codexos-repo` 內更新後的 `configs`：
 
 ```bash
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 cd $HOME/codexos-build/buildroot-2025.02
-make BR2_EXTERNAL=/mnt/d/codeOS/codexos-repo codexos_defconfig
+make BR2_EXTERNAL=/mnt/d/CodeOS/codexos-repo codexos_defconfig
 ```
 
-### 2. 依修改範圍重新編譯並同步回 `D:\codeOS`
+### 2. 依修改範圍重新編譯並同步回 `D:\CodeOS`
 
 * **情況 A：若修改了核心設定（`board/codexos/linux.defconfig`）**
   清除舊核心快取、重新編譯並移除符號表（完成後約 8.1 MB）：
   ```bash
   rm -f output/build/linux-6.12.9/.stamp_configured output/build/linux-6.12.9/.stamp_built output/build/linux-6.12.9/.stamp_images_installed
   make linux-rebuild -j$(nproc)
-  cp -v output/images/vmlinux /mnt/d/codeOS/vmlinux
-  output/host/bin/x86_64-buildroot-linux-gnu-strip -s /mnt/d/codeOS/vmlinux
+  cp -v output/images/vmlinux /mnt/d/CodeOS/vmlinux
+  output/host/bin/x86_64-buildroot-linux-gnu-strip -s /mnt/d/CodeOS/vmlinux
   ```
 
 * **情況 B：若修改了系統套件或 RootFS 設定（`configs/codexos_defconfig`）**
-  重新打包 `rootfs.squashfs` 並同步至 `D:\codeOS`（若同時有修改 `codex-init.c`，請先執行第五節的指令）：
+  重新打包 `rootfs.squashfs` 並同步至 `D:\CodeOS`（若同時有修改 `codex-init.c`，請先執行第五節的指令）：
   ```bash
   make HOSTCC=gcc-14 HOSTCXX=g++-14 -j$(nproc)
-  cp -v output/images/rootfs.squashfs /mnt/d/codeOS/rootfs.squashfs
+  cp -v output/images/rootfs.squashfs /mnt/d/CodeOS/rootfs.squashfs
   ```
 
 ---
 
 ## 七、 自動測試與對照測試
 
+先切換資料夾：
 ```bash
-cd /mnt/d/codeOS/codexos-repo/scripts
-python3 test_vm.py                                        # 實際開機驗證所有功能，約 25 秒
-python3 benchmark.py --output ../docs/benchmark.json      # CodexOS／Ubuntu VM／Docker 對照
+cd /mnt/d/CodeOS/codexos-repo/scripts
+```
+
+實際開機驗證所有功能（11 項，約 25 秒，需要網路）：
+```bash
+python3 test_vm.py
+```
+
+CodexOS／Ubuntu VM／Docker 對照（可加 `--only docker` 只測其中一組）：
+```bash
+python3 benchmark.py --output ../docs/benchmark.json
 ```
 
 Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載約 580 MB 映像到 `downloads/`；Docker 對照組需要目前使用者有權限執行 `docker`。
@@ -252,6 +303,7 @@ Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載
 | Ubuntu 24.04 VM | 9161 ms | 299.4 MB | 8809 ms | 14.4 MB（壓縮） | 1638 MB（磁碟使用量） |
 | Docker | 尚未測試 | | | | |
 
+* 此表的 MB 以 1024×1024 位元組計，核心的 7.7 MB 即前文的 8.12 MB（以 1,000,000 位元組計）。
 * 冷啟動量到出現 shell 提示字元（Ubuntu 為 `login:`），不含 Codex 本身的啟動時間。
 * Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次。
 
@@ -261,7 +313,7 @@ Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載
 
 ### Codex 實際除錯測試
 
-2026-12-23，在 CodexOS 內以 ChatGPT 帳號登入 Codex CLI 0.180.0（畫面顯示模型為 GPT-6 Luna），要求它在 `/root/demo` 建立含 2 個 bug 的 Python 專案並自行修正：
+2026-12-23，在 CodexOS 內以 ChatGPT 帳號登入 Codex CLI 0.180.0（畫面顯示模型為 GPT-6 Luna），要求它在 `/root/demo` 建立含 2 個 bug 的 Python 專案並自行修正（核心裁剪前進行）：
 
 | 項目 | 結果 |
 | :--- | :--- |
