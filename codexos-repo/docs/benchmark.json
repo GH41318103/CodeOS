@@ -1,0 +1,56 @@
+{
+  "codexos": {
+    "cold_start_ms": {
+      "median": 169.5,
+      "min": 161.0,
+      "max": 195.0,
+      "runs": 5
+    },
+    "idle_memory_mb": {
+      "median": 34.7,
+      "min": 34.2,
+      "max": 35.2,
+      "runs": 5
+    },
+    "restore_ms": {
+      "median": 1.0,
+      "min": 0.7,
+      "max": 2.0,
+      "runs": 15
+    },
+    "restore_inside_vm_ms": {
+      "median": 0.6,
+      "min": 0.4,
+      "max": 1.7,
+      "runs": 15
+    },
+    "kernel_mb": 15.1,
+    "base_image_mb": 2.7,
+    "extra_layers_mb": {
+      "toolchain.squashfs": 76.1,
+      "codex.squashfs": 130.5
+    }
+  },
+  "ubuntu": {
+    "cold_start_ms": {
+      "median": 9161.1,
+      "min": 8834.9,
+      "max": 9577.0,
+      "runs": 3
+    },
+    "idle_memory_mb": {
+      "median": 299.4,
+      "min": 291.3,
+      "max": 307.4,
+      "runs": 3
+    },
+    "restore_ms": {
+      "median": 8808.9,
+      "min": 8166.5,
+      "max": 9032.6,
+      "runs": 3
+    },
+    "kernel_mb": 14.4,
+    "base_image_mb": 1638
+  }
+}

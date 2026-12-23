@@ -10,11 +10,20 @@
 | :--- | :--- | :--- |
 | **`vmlinux`** | 深度裁剪之 Linux 6.12.9 核心本體 | 支援 PVH 直啟協定、VirtIO、SquashFS（Zstd）、OverlayFS 與 `/proc`（約 15.8 MB） |
 | **`rootfs.squashfs`** | 唯讀基礎根檔案系統（`BaseOS.sqfs`） | 內含靜態連結 `/sbin/codex-init`（PID 1）與 BusyBox 基礎工具（僅 2.7 MB） |
+| **`toolchain.squashfs`** | 開發工具層（Toolchain） | Python 3.12／pytest、GCC／make、Git（約 76 MB，可省略） |
+| **`codex.squashfs`** | Codex CLI 層 | OpenAI 官方 Rust 版 Codex CLI 0.180.0（約 131 MB，可省略） |
 | **`codexos-repo/`** | 系統原始碼與建置設定檔 | 包含 `codex-init.c`（PID 1 原始碼）與 `linux.defconfig` 核心設定 |
 
 ### 取得映像檔
 
-`vmlinux` 與 `rootfs.squashfs` 是建置產物，不包含在 Git 儲存庫中。請用以下任一方式取得，並放在 `codexos-repo/` 的上一層資料夾。
+`vmlinux` 與 `rootfs.squashfs` 已包含在 Git 儲存庫中。`toolchain.squashfs` 與 `codex.squashfs` 因為體積較大而沒有收錄，請執行以下指令產生（下載檔存放在 `downloads/`，解壓只使用記憶體）：
+
+```bash
+sudo apt install fakeroot squashfs-tools curl
+bash codexos-repo/scripts/build_layers.sh
+```
+
+如需重新取得 `vmlinux` 與 `rootfs.squashfs`，可用以下任一方式，並放在 `codexos-repo/` 的上一層資料夾。
 
 本文以 `/mnt/d/codeOS` 為專案目錄，若放在其他位置，請將指令中的路徑換成自己的：
 
@@ -59,36 +68,71 @@ cd /mnt/d/codeOS
 ```
 
 ### 2. 啟動 QEMU MicroVM（一鍵進入系統）
-執行以下指令，透過 KVM 硬體加速載入 `vmlinux` 並以唯讀模式掛載 `rootfs.squashfs`：
 
+以下兩種擇一執行。
+
+進入 shell：
 ```bash
-pkill -9 -f qemu-system 2>/dev/null; sleep 0.3
-/usr/bin/qemu-system-x86_64 \
-  -M microvm,pit=off,pic=off,rtc=off \
-  -cpu host -enable-kvm -m 128M \
-  -kernel vmlinux \
-  -drive id=baseos,file=rootfs.squashfs,format=raw,readonly=on,if=none \
-  -device virtio-blk-device,drive=baseos \
-  -append "console=ttyS0 root=/dev/vda ro init=/sbin/codex-init quiet" \
-  -nographic
+python3 codexos-repo/scripts/codexosctl.py start
 ```
 
+直接進入 Codex CLI（正常結束 Codex 會關機；異常結束則改進 shell）：
+```bash
+python3 codexos-repo/scripts/codexosctl.py start --codex
+```
+
+* 若 Host 設有環境變數 `OPENAI_API_KEY`，會自動傳入 VM，不會寫進映像檔。第一次使用請在 VM 內執行 `printenv OPENAI_API_KEY | codex login --with-api-key`。
+* `--mem 2048` 可調整記憶體（預設 1024 MB）；`--cmd "指令"` 可在開機後執行指定指令，結束後自動關機。
+* 只有 `vmlinux` 與 `rootfs.squashfs` 時也能開機，只是沒有開發工具與 Codex。
+
 ### 3. 確認成功進入系統
-啟動後約 **0.2 秒** 內，終端機將印出啟動橫幅並出現 `/ #` 提示字元：
+啟動後約 **0.2 秒** 內，終端機將印出啟動橫幅並出現 `~ #` 提示字元：
 
 ```text
 ==============================================
 [CodexOS] PID 1 (codex-init) Booted Successfully!
 ==============================================
 
-/ #
+[CodexOS] eth0 10.0.2.15/24 gateway 10.0.2.2
+[CodexOS] 2 read-only layer(s) on top of BaseOS
+~ #
 ```
+
+### 4. Checkpoint 與 Rollback
+
+VM 執行時，在**另一個** WSL 終端機先切換資料夾，再依需要**逐行**執行：
+
+```bash
+cd /mnt/d/codeOS/codexos-repo/scripts
+```
+
+儲存目前環境（名稱自訂）：
+```bash
+python3 codexosctl.py checkpoint before-fix
+```
+
+列出 checkpoint（`*` 為目前所在）：
+```bash
+python3 codexosctl.py list
+```
+
+還原到該 checkpoint：
+```bash
+python3 codexosctl.py rollback before-fix
+```
+
+還原到剛開機的乾淨狀態（Codex 的登入也會消失）：
+```bash
+python3 codexosctl.py rollback
+```
+
+回滾不必重開機，但會**結束 VM 內所有執行中的程式**，再重新開啟 shell（或 Codex）。所有內容（含 checkpoint）都放在記憶體，關機後就會消失，請先把成果推送到 Git 等外部位置。
 
 ---
 
-## 三、 系統內部常用驗證指令（於 `/ #` 提示字元下執行）
+## 三、 系統內部常用驗證指令（於 `~ #` 提示字元下執行）
 
-進入 CodexOS 的 `/ #` 互動式環境後，可執行以下指令驗證系統狀態：
+進入 CodexOS 的 `~ #` 互動式環境後，可執行以下指令驗證系統狀態：
 
 * **驗證自研 PID 1（`codex-init`）運作狀態：**
   ```sh
@@ -99,6 +143,12 @@ pkill -9 -f qemu-system 2>/dev/null; sleep 0.3
 * **檢查閒置記憶體佔用（目標 `< 64 MB`）：**
   ```sh
   free -m
+  ```
+
+* **檢查網路與開發工具：**
+  ```sh
+  ip addr show eth0
+  python3 --version; gcc --version; git --version; codex --version
   ```
 
 * **查看掛載之檔案系統與目錄結構：**
@@ -112,11 +162,14 @@ pkill -9 -f qemu-system 2>/dev/null; sleep 0.3
 ## 四、 如何安全離開（關機）CodexOS
 
 * **正常關機（推薦）：**
-  在虛擬機內的 `/ #` 提示字元下直接輸入：
+  在虛擬機內的 `~ #` 提示字元下直接輸入：
   ```sh
   exit
   ```
   `codex-init` 偵測到主行程結束後，會自動同步快取並呼叫系統關機（`reboot(RB_POWER_OFF)`），安全返回宿主機終端機。
+
+* **使用 `--codex` 啟動時：**
+  在 Codex 輸入 `/quit`，Codex 正常結束後會自動關機。
 
 * **強制中斷（備用）：**
   若系統無回應，可依序按下鍵盤 **`Ctrl + A`**，放開後再按 **`X`** 鍵即可強制關閉 QEMU 視窗。
@@ -178,3 +231,42 @@ make BR2_EXTERNAL=/mnt/d/codeOS/codexos-repo codexos_defconfig
   make HOSTCC=gcc-14 HOSTCXX=g++-14 -j$(nproc)
   cp -v output/images/rootfs.squashfs /mnt/d/codeOS/rootfs.squashfs
   ```
+
+---
+
+## 七、 自動測試與對照測試
+
+```bash
+cd /mnt/d/codeOS/codexos-repo/scripts
+python3 test_vm.py                                        # 實際開機驗證所有功能，約 25 秒
+python3 benchmark.py --output ../docs/benchmark.json      # CodexOS／Ubuntu VM／Docker 對照
+```
+
+Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載約 580 MB 映像到 `downloads/`；Docker 對照組需要目前使用者有權限執行 `docker`。
+
+實測中位數（2026-12-23，WSL2 + KVM，VM 皆為 2 vCPU、1024 MB，映像放在記憶體；原始數據見 `codexos-repo/docs/benchmark.json`）：
+
+| 環境 | 冷啟動 | 閒置記憶體 | 還原成乾淨狀態 | 核心檔案 | 系統映像 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| CodexOS | 170 ms | 34.7 MB | 1.0 ms | 15.1 MB（未壓縮） | 2.7 MB + 工具與 Codex 206.8 MB |
+| Ubuntu 24.04 VM | 9161 ms | 299.4 MB | 8809 ms | 14.4 MB（壓縮） | 1638 MB（磁碟使用量） |
+| Docker | 尚未測試 | | | | |
+
+* 冷啟動量到出現 shell 提示字元（Ubuntu 為 `login:`），不含 Codex 本身的啟動時間。
+* Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次。
+
+### Codex 實際除錯測試
+
+2026-12-23，在 CodexOS 內以 ChatGPT 帳號登入 Codex CLI 0.180.0（畫面顯示模型為 GPT-6 Luna），要求它在 `/root/demo` 建立含 2 個 bug 的 Python 專案並自行修正：
+
+| 項目 | 結果 |
+| :--- | :--- |
+| 修正前 | 3 failed、3 passed（折扣計算錯誤 2 個案例、滿 50 元免運的邊界條件 1 個案例） |
+| 修正後 | 6 passed |
+| Codex 工作時間 | 22 秒 |
+
+以上數字取自 Codex 的回報。bug 由 Codex 自己放入，所以這項測試證明的是「建立、執行測試、修改、再測試」的流程能在 CodexOS 內完成，不代表它對未知 bug 的除錯能力。
+
+登入 Codex 並實際使用後，建立 checkpoint 花 123.0 ms，回滾花 24.5 ms（目標 50 ms；各 1 次）。比上表的 1 ms 久，因為上表是在只有 shell 的情況下測量。
+
+回滾實測（使用者以真實 ChatGPT 帳號手動操作）：登入後建立 checkpoint，讓 Codex 建立檔案，再執行 `rollback logged-in`，環境成功還原。
