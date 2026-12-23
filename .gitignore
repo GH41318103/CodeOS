@@ -1,0 +1,4 @@
+# 體積過大（GitHub 單檔上限 100 MB），由 codexos-repo/scripts/build_layers.sh 產生
+/toolchain.squashfs
+/codex.squashfs
+/downloads/

@@ -1,0 +1,4 @@
+# MicroVM 本身就是隔離環境，且核心沒有編入 seccomp/landlock，所以不再使用 Codex 內建沙箱
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+check_for_update_on_startup = false

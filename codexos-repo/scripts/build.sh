@@ -33,3 +33,4 @@ make HOSTCC=gcc-14 HOSTCXX=g++-14 -j"$(nproc)"
 echo "=== 結果檔案的雜湊值（用來比對是否重現）==="
 sha256sum output/images/vmlinux output/images/rootfs.squashfs
 echo "產物位置：$PWD/output/images"
+echo "Toolchain 與 Codex 層請另外執行 scripts/build_layers.sh"

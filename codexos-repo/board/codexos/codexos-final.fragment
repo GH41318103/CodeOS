@@ -65,3 +65,21 @@ CONFIG_BINFMT_SCRIPT=y
 CONFIG_PROC_FS=y
 CONFIG_PROC_SYSCTL=y
 CONFIG_SYSFS=y
+
+# 網卡 (eth0)。基礎網路只有協定堆疊，沒有 NETDEVICES 就不會有任何網卡驅動
+CONFIG_NETDEVICES=y
+CONFIG_NET_CORE=y
+# CONFIG_ETHERNET is not set
+# CONFIG_WLAN is not set
+
+# OverlayFS 的 upperdir 需要 trusted.overlay.* 屬性，否則刪除後重建目錄會出錯
+CONFIG_TMPFS_XATTR=y
+
+# Host 控制通道 (/dev/vport*) 與開機參數傳遞 (fw_cfg)
+CONFIG_VIRTIO_CONSOLE=y
+CONFIG_FW_CFG_SYSFS=y
+
+# Codex CLI / Git / Python 需要的系統呼叫
+CONFIG_FILE_LOCKING=y
+CONFIG_INOTIFY_USER=y
+CONFIG_POSIX_TIMERS=y
