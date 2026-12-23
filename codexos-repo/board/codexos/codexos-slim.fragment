@@ -1,0 +1,94 @@
+# 第二輪裁剪：依 docs/boot-profile/before.json 與各目錄的體積分析，移除 microvm 用不到的功能。
+# 在 codexos-final.fragment 之後套用。
+
+# PCI 必須保留：Linux 6.12 的 ACPICA 在 CONFIG_PCI=n 時無法初始化 ACPI，會找不到磁碟。
+# 這裡只移除實體機才需要的部分。
+CONFIG_PCI=y
+CONFIG_VIRTIO_PCI=y
+# CONFIG_VIRTIO_PCI_LEGACY is not set
+# CONFIG_PCI_QUIRKS is not set
+# CONFIG_PCIEASPM is not set
+# CONFIG_VGA_ARB is not set
+# CONFIG_SERIAL_8250_PCI is not set
+# CONFIG_SERIAL_8250_EXAR is not set
+# CONFIG_SERIAL_8250_LPSS is not set
+# CONFIG_SERIAL_8250_MID is not set
+# CONFIG_SERIAL_8250_PERICOM is not set
+
+# 顯示、鍵盤、滑鼠
+# CONFIG_VT is not set
+# CONFIG_INPUT is not set
+# CONFIG_SERIO is not set
+# CONFIG_HID_SUPPORT is not set
+# CONFIG_HID is not set
+
+# 舊式 pty：pty_init 花 20 ms 建立 256 組，現代程式只用 devpts
+# CONFIG_LEGACY_PTYS is not set
+# CONFIG_LEGACY_TIOCSTI is not set
+# CONFIG_SERIAL_8250_DEPRECATED_OPTIONS is not set
+# CONFIG_SERIAL_8250_16550A_VARIANTS is not set
+# CONFIG_SERIAL_8250_DWLIB is not set
+
+# 實體機的電源、溫度、調頻、微碼（由 Host 負責）
+# CONFIG_ACPI_AC is not set
+# CONFIG_ACPI_BATTERY is not set
+# CONFIG_ACPI_BUTTON is not set
+# CONFIG_ACPI_FAN is not set
+# CONFIG_ACPI_THERMAL is not set
+# CONFIG_ACPI_PROCESSOR is not set
+# CONFIG_ACPI_CONTAINER is not set
+# CONFIG_ACPI_TABLE_UPGRADE is not set
+# CONFIG_ACPI_PCC is not set
+# CONFIG_ACPI_SPCR_TABLE is not set
+# CONFIG_PCC is not set
+# CONFIG_MAILBOX is not set
+# CONFIG_THERMAL is not set
+# CONFIG_X86_PKG_TEMP_THERMAL is not set
+# CONFIG_POWER_SUPPLY is not set
+# CONFIG_CPU_FREQ is not set
+# CONFIG_CPU_IDLE is not set
+# CONFIG_X86_CPU_RESCTRL is not set
+# CONFIG_PERF_EVENTS_INTEL_UNCORE is not set
+# CONFIG_PERF_EVENTS_INTEL_RAPL is not set
+# CONFIG_PERF_EVENTS_INTEL_CSTATE is not set
+# CONFIG_INTEL_MEI is not set
+# CONFIG_PNP_DEBUG_MESSAGES is not set
+
+# 只保留 Intel 與 AMD
+CONFIG_PROCESSOR_SELECT=y
+CONFIG_CPU_SUP_INTEL=y
+CONFIG_CPU_SUP_AMD=y
+# CONFIG_CPU_SUP_HYGON is not set
+# CONFIG_CPU_SUP_CENTAUR is not set
+# CONFIG_CPU_SUP_ZHAOXIN is not set
+
+# 磁碟直接就是檔案系統，不需要分割表、排程器與 swap
+CONFIG_PARTITION_ADVANCED=y
+# CONFIG_MSDOS_PARTITION is not set
+# CONFIG_EFI_PARTITION is not set
+# CONFIG_MQ_IOSCHED_DEADLINE is not set
+# CONFIG_MQ_IOSCHED_KYBER is not set
+# CONFIG_SWAP is not set
+# CONFIG_SQUASHFS_ZLIB is not set
+# CONFIG_NETWORK_FILESYSTEMS is not set
+
+# 解壓縮格式只留 gzip（initramfs）與 zstd（SquashFS）
+# CONFIG_RD_BZIP2 is not set
+# CONFIG_RD_LZMA is not set
+# CONFIG_RD_XZ is not set
+# CONFIG_RD_LZO is not set
+# CONFIG_RD_LZ4 is not set
+# CONFIG_RD_ZSTD is not set
+# CONFIG_XZ_DEC is not set
+
+# 網路只留 IPv4 與 virtio-net 需要的部分
+# CONFIG_WIRELESS is not set
+# CONFIG_ETHTOOL_NETLINK is not set
+# CONFIG_INET_DIAG is not set
+
+# 除錯資訊與過大的靜態記錄緩衝區（剖析時可用 log_buf_len 放大）
+# CONFIG_DEBUG_BUGVERBOSE is not set
+CONFIG_LOG_BUF_SHIFT=15
+CONFIG_LOG_CPU_MAX_BUF_SHIFT=12
+# CONFIG_CPU_ISOLATION is not set
+# CONFIG_SCHED_MC is not set

@@ -35,6 +35,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -578,6 +579,7 @@ int main(void) {
 
     printf("[CodexOS] Main agent exited. Powering off MicroVM...\n");
     fflush(stdout);
+    tcdrain(STDOUT_FILENO);                         /* 等序列埠送完，避免與核心訊息交錯 */
     sync();
     reboot(RB_POWER_OFF);
     return 0;

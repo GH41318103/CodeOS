@@ -23,7 +23,7 @@ DEFAULT_SOCKET = os.path.join(RUNTIME, "codexos.sock")
 
 
 def qemu_command(images, sock, mem=1024, session="shell", layers=True, network=True,
-                 fw_cfg=None, cpus=2):
+                 fw_cfg=None, cpus=2, append=""):
     """組出 QEMU 指令；fw_cfg 為 {名稱: 檔案路徑}。"""
     images = pathlib.Path(images)
     cmd = ["qemu-system-x86_64", "-M", "microvm,pit=off,pic=off,rtc=off",
@@ -31,7 +31,7 @@ def qemu_command(images, sock, mem=1024, session="shell", layers=True, network=T
            "-nodefaults", "-no-user-config", "-display", "none",
            "-serial", "mon:stdio", "-kernel", str(images / "vmlinux"),
            "-append", "console=ttyS0 root=/dev/vda ro init=/sbin/codex-init quiet "
-                      f"codexos.session={session}"]
+                      f"codexos.session={session} {append}".rstrip()]
     disks = ["rootfs.squashfs"]
     if layers:
         disks += [n for n in ("toolchain.squashfs", "codex.squashfs") if (images / n).exists()]

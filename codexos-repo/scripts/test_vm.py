@@ -49,11 +49,8 @@ class CodexOSTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.vm = VM()
+        cls.addClassCleanup(cls.vm.close)       # 開機失敗時也會關閉 VM
         cls.vm.wait_prompt()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.vm.close()
 
     def setUp(self):
         self.rollback("clean")

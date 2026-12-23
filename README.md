@@ -8,7 +8,7 @@
 
 | 檔案 / 目錄 | 用途說明 | 規格與特性 |
 | :--- | :--- | :--- |
-| **`vmlinux`** | 深度裁剪之 Linux 6.12.9 核心本體 | 支援 PVH 直啟協定、VirtIO、SquashFS（Zstd）、OverlayFS 與 `/proc`（約 15.8 MB） |
+| **`vmlinux`** | 深度裁剪之 Linux 6.12.9 核心本體 | 支援 PVH 直啟協定、VirtIO、SquashFS（Zstd）、OverlayFS 與 `/proc`（約 8.1 MB） |
 | **`rootfs.squashfs`** | 唯讀基礎根檔案系統（`BaseOS.sqfs`） | 內含靜態連結 `/sbin/codex-init`（PID 1）與 BusyBox 基礎工具（僅 2.7 MB） |
 | **`toolchain.squashfs`** | 開發工具層（Toolchain） | Python 3.12／pytest、GCC／make、Git（約 76 MB，可省略） |
 | **`codex.squashfs`** | Codex CLI 層 | OpenAI 官方 Rust 版 Codex CLI 0.180.0（約 131 MB，可省略） |
@@ -217,12 +217,12 @@ make BR2_EXTERNAL=/mnt/d/codeOS/codexos-repo codexos_defconfig
 ### 2. 依修改範圍重新編譯並同步回 `D:\codeOS`
 
 * **情況 A：若修改了核心設定（`board/codexos/linux.defconfig`）**
-  清除舊核心快取、重新編譯並移除除錯符號（完成後約 15.8 MB）：
+  清除舊核心快取、重新編譯並移除符號表（完成後約 8.1 MB）：
   ```bash
   rm -f output/build/linux-6.12.9/.stamp_configured output/build/linux-6.12.9/.stamp_built output/build/linux-6.12.9/.stamp_images_installed
   make linux-rebuild -j$(nproc)
   cp -v output/images/vmlinux /mnt/d/codeOS/vmlinux
-  output/host/bin/x86_64-buildroot-linux-gnu-strip --strip-debug /mnt/d/codeOS/vmlinux
+  output/host/bin/x86_64-buildroot-linux-gnu-strip -s /mnt/d/codeOS/vmlinux
   ```
 
 * **情況 B：若修改了系統套件或 RootFS 設定（`configs/codexos_defconfig`）**
@@ -248,12 +248,16 @@ Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載
 
 | 環境 | 冷啟動 | 閒置記憶體 | 還原成乾淨狀態 | 核心檔案 | 系統映像 |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| CodexOS | 170 ms | 34.7 MB | 1.0 ms | 15.1 MB（未壓縮） | 2.7 MB + 工具與 Codex 206.8 MB |
+| CodexOS | 137 ms | 33.4 MB | 1.2 ms | 7.7 MB（未壓縮） | 2.7 MB + 工具與 Codex 206.8 MB |
 | Ubuntu 24.04 VM | 9161 ms | 299.4 MB | 8809 ms | 14.4 MB（壓縮） | 1638 MB（磁碟使用量） |
 | Docker | 尚未測試 | | | | |
 
 * 冷啟動量到出現 shell 提示字元（Ubuntu 為 `login:`），不含 Codex 本身的啟動時間。
 * Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次。
+
+### 核心裁剪與開機剖析
+
+以 `initcall_debug` 找出瓶頸後再次裁剪，`vmlinux` 由 15.86 MB 降到 8.12 MB（目標小於 10 MB），核心啟動到執行 `codex-init` 由 96.7 ms 降到 73.3 ms。詳細紀錄見 `codexos-repo/docs/boot-profile/README.md`。
 
 ### Codex 實際除錯測試
 

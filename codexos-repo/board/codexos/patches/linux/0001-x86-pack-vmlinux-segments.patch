@@ -1,0 +1,18 @@
+Subject: x86: pack vmlinux segments at 4 KiB in the file
+
+The 2 MiB file alignment only adds padding. Load addresses come from the
+linker script and do not change.
+
+Upstream: N/A (CodexOS specific)
+
+--- a/arch/x86/Makefile
++++ b/arch/x86/Makefile
+@@ -263,7 +263,7 @@
+ # by the linker.
+ #
+ ifdef CONFIG_X86_64
+-LDFLAGS_vmlinux += -z max-page-size=0x200000
++LDFLAGS_vmlinux += -z max-page-size=0x1000
+ endif
+ 
+ 
