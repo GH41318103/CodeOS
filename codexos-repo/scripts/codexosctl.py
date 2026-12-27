@@ -24,8 +24,8 @@ DEFAULT_SOCKET = os.path.join(RUNTIME, "codexos.sock")
 
 
 def qemu_command(images, sock, mem=1024, session="shell", layers=True, network=True,
-                 fw_cfg=None, cpus=2, append=""):
-    """組出 QEMU 指令；fw_cfg 為 {名稱: 檔案路徑}。"""
+                 fw_cfg=None, cpus=2, append="", extra_layers=()):
+    """組出 QEMU 指令；fw_cfg 為 {名稱: 檔案路徑}，extra_layers 為要疊在最上層的 SquashFS 路徑。"""
     images = pathlib.Path(images)
     cmd = ["qemu-system-x86_64", "-M", "microvm,pit=off,pic=off,rtc=off",
            "-cpu", "host", "-enable-kvm", "-m", f"{mem}M", "-smp", str(cpus),
@@ -36,6 +36,7 @@ def qemu_command(images, sock, mem=1024, session="shell", layers=True, network=T
     disks = ["rootfs.squashfs"]
     if layers:
         disks += [n for n in ("toolchain.squashfs", "codex.squashfs") if (images / n).exists()]
+    disks += extra_layers
     for i, name in enumerate(disks):
         cmd += ["-drive", f"id=d{i},file={images / name},format=raw,readonly=on,if=none",
                 "-device", f"virtio-blk-device,drive=d{i}"]

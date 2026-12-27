@@ -1,2 +1,3 @@
 # Windows 換行會讓 make 無法執行
 /Makefile text eol=lf
+/strace-test/** text eol=lf

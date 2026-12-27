@@ -12,11 +12,9 @@
 | 基礎系統 BaseOS | < 30 MB | 2.8 MB | ✅ |
 | 狀態回滾 | < 50 ms | 2.2 ms（Codex 使用後 24.5 ms） | ✅ |
 
-**已完成：** 核心裁剪與 `initcall_debug` 分析、自研 PID 1、`eth0` 網路、OverlayFS 分層、Checkpoint／Rollback、Codex CLI 實際執行、CodexOS／Ubuntu VM／Docker 三組對照測試、主機端停止指令、Makefile。
+**已完成：** 核心裁剪與 `initcall_debug` 分析、自研 PID 1、`eth0` 網路、OverlayFS 分層、Checkpoint／Rollback、Codex CLI 實際執行、CodexOS／Ubuntu VM／Docker 三組對照測試、主機端停止指令、Makefile、以真實帳號在裁剪後的核心上驗證 Codex、`strace` 系統呼叫分析。
 
 **尚未完成：**
-- [ ] 以真實帳號在裁剪後的核心上重新驗證 Codex（目前只通過自動測試）
-- [ ] `strace` 系統呼叫分析
 - [ ] 專案工作區（把主機的原始碼掛進 VM）
 - [ ] Firecracker（目前使用 QEMU microvm）
 
@@ -38,6 +36,7 @@
 | `make build` | 重新建置並更新 `vmlinux`、`rootfs.squashfs` |
 | `make test` | 執行自動測試 |
 | `make benchmark` | 執行對照測試 |
+| `make strace` | 登入 Codex，記錄它除錯時的系統呼叫並產生報告 |
 
 `checkpoint`、`rollback`、`list`、`stop` 要在**另一個** WSL 終端機執行。細節見以下各節。
 
@@ -340,6 +339,20 @@ Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載
 * Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次；Docker 各測 10 次。
 * Docker 的還原方式是刪除容器後重新建立。
 * Docker 的閒置記憶體只有容器內的行程，不含共用的 Host 核心與 Docker 背景服務；CodexOS 與 Ubuntu VM 則包含各自的核心，所以不能直接比較。容器與 Host 共用核心，隔離程度也低於 VM。
+
+### Codex 系統呼叫分析（strace）
+
+```bash
+make strace
+```
+
+依畫面指示登入後，Codex 會自動修正 `strace-test/project`（內含 3 個 bug 的 Python 與 C 專案），過程由 `strace` 記錄，完成後自動關機。報告與原始紀錄放在 `strace-test/results/日期-時間/`，先看其中的 `report.md`。
+
+2026-12-27 以真實帳號執行的結果：Codex 修好全部 3 個 bug（3 failed → 6 passed）；共 82,152 次、107 種系統呼叫，被裁掉的核心功能都沒有影響任務。詳見 `codexos-repo/docs/strace/README.md`。
+
+* 登入過程不會被記錄，紀錄中也不含讀寫的資料內容，只有系統呼叫、檔案路徑與連線位址。
+* `strace` 是額外疊上的唯讀層，只在此時掛載，不影響正式映像的大小與效能。
+* `make strace MOCK=1` 改用假模型檢查流程，不需登入。
 
 ### 核心裁剪與開機剖析
 

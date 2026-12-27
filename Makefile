@@ -5,9 +5,10 @@ CTL     := python3 $(SCRIPTS)/codexosctl.py
 BUILD   = $(HOME)/codexos-build
 MEM     = 1024
 NAME    =
+MOCK    =
 
 .DEFAULT_GOAL := help
-.PHONY: help build layers run codex checkpoint rollback list stop test benchmark
+.PHONY: help build layers run codex checkpoint rollback list stop test benchmark strace
 
 help: ## 列出所有指令
 	@awk -F ':.*## ' '/^[a-z]+:.*## /{printf "  make %-11s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
@@ -44,3 +45,6 @@ test: ## 實際開機測試所有功能
 
 benchmark: ## 執行對照測試並更新 docs/benchmark.json
 	python3 $(SCRIPTS)/benchmark.py --output codexos-repo/docs/benchmark.json
+
+strace: ## 登入 Codex 並記錄它除錯時的系統呼叫（結果放在 strace-test/results）
+	@python3 $(SCRIPTS)/trace_codex.py $(if $(MOCK),--mock)

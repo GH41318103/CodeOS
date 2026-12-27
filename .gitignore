@@ -2,3 +2,6 @@
 /toolchain.squashfs
 /codex.squashfs
 /downloads/
+# strace 測試的映像與原始紀錄（由 make strace 產生）
+/strace-test/strace.squashfs
+/strace-test/results/

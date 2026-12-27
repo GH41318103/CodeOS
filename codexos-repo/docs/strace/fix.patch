@@ -1,0 +1,44 @@
+diff --git a/sales.py b/sales.py
+index c8fc0de..930aee9 100644
+--- a/sales.py
++++ b/sales.py
+@@ -1,5 +1,6 @@
+ """Small sales report: reads a CSV file and summarises it with the C helper ./stats."""
+ import datetime
++import csv
+ import pathlib
+ import subprocess
+ 
+@@ -9,15 +10,15 @@ HERE = pathlib.Path(__file__).parent
+ def load(path):
+     """Return a list of (date, product, amount); the first line is the header."""
+     rows = []
+-    for line in pathlib.Path(path).read_text().splitlines()[1:]:
+-        date, product, amount = line.split(",")[:3]
+-        rows.append((datetime.date.fromisoformat(date), product, int(amount)))
++    with pathlib.Path(path).open(newline="") as source:
++        for date, product, amount, *_ in list(csv.reader(source))[1:]:
++            rows.append((datetime.date.fromisoformat(date), product, int(amount)))
+     return rows
+ 
+ 
+ def between(rows, start, end):
+     """Rows dated from start to end, both days included."""
+-    return [row for row in rows if start <= row[0] < end]
++    return [row for row in rows if start <= row[0] <= end]
+ 
+ 
+ def summarise(rows):
+diff --git a/stats.c b/stats.c
+index 38f4a27..3fde3a8 100644
+--- a/stats.c
++++ b/stats.c
+@@ -5,7 +5,7 @@ int main(void) {
+     long value, sum = 0, max = 0;
+     int count = 0;
+     while (scanf("%ld", &value) == 1) {
+-        if (value > max) max = value;
++        if (count == 0 || value > max) max = value;
+         sum += value;
+         count++;
+     }
