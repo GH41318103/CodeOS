@@ -5,7 +5,7 @@
  *   2. 設定 lo 與 eth0
  *   3. 把 BaseOS + 其他唯讀磁碟（Toolchain、Codex）+ tmpfs 用 OverlayFS 合併成單一根目錄
  *   4. 在合併後的根目錄啟動 /bin/sh 或 Codex CLI，並回收所有殭屍行程
- *   5. 透過 virtio-serial 接受 Host 的 checkpoint / rollback 指令
+ *   5. 透過 virtio-serial 接受 Host 的 checkpoint / rollback / stop 指令
  *
  * PID 1 本身留在唯讀的 BaseOS，不在 OverlayFS 裡，所以環境被破壞時仍能執行回滾。
  *
@@ -58,6 +58,7 @@ static int upper_dir = -1;      /* 目前可寫層的編號 */
 static int next_dir;
 static char ro_layers[256];     /* "/mnt/ro1:/mnt/ro0:/"，最上層在前 */
 static pid_t session = -1;
+static int stopping;            /* Host 要求關機 */
 static sigset_t old_mask;
 
 static double now_ms(void) {
@@ -420,6 +421,13 @@ static void reply(int fd, const char *fmt, ...) {
     if (w != n) warn("control reply");
 }
 
+/* 被強制結束的全螢幕程式（如 Codex）來不及還原終端機：關閉滑鼠、焦點、貼上與鍵盤模式，
+ * 離開替代畫面並顯示游標。先存游標（ESC 7），原本就不在替代畫面時位置才不會跳掉 */
+static void reset_terminal(void) {
+    printf("\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1004l\033[?2004l"
+           "\033[<9u\033[>4;0m\0337\033[?1049l\033[<9u\033[0m\033[?25h");
+}
+
 static void do_checkpoint(int fd, const char *name) {
     char src[64], dst[64];
     double t0 = now_ms();
@@ -470,6 +478,7 @@ static void do_rollback(int fd, const char *name) {
         sync();
         reboot(RB_POWER_OFF);
     }
+    reset_terminal();
     printf("\n[CodexOS] Rolled back to '%s'\n", target < 0 ? "clean" : ckpt[target].name);
     start_session(0);
     reply(fd, "ok rollback %s %.3f ms", target < 0 ? "clean" : ckpt[target].name, now_ms() - t0);
@@ -482,12 +491,29 @@ static void do_rollback(int fd, const char *name) {
     mount("tmpfs", dir, "tmpfs", MS_REMOUNT, opt);
 }
 
+/* 先請所有行程自行結束，最多等 1 秒，剩下的（包含閒置的互動式 shell）強制結束 */
+static void do_stop(int fd) {
+    double t0 = now_ms();
+    stopping = 1;
+    reply(fd, "ok stop");
+    kill(-1, SIGTERM);
+    while (now_ms() - t0 < 1000) {
+        struct timespec ms = { 0, 1000000 };
+        pid_t pid = waitpid(-1, NULL, WNOHANG);
+        if (pid < 0 && errno == ECHILD) return;
+        if (pid <= 0) nanosleep(&ms, NULL);
+    }
+    kill(-1, SIGKILL);
+    while (waitpid(-1, NULL, 0) > 0 || errno == EINTR) {}
+}
+
 static void handle_command(int fd, char *line) {
     char *arg = strchr(line, ' ');
     if (arg) *arg++ = 0; else arg = "";
     if (!strcmp(line, "ping")) reply(fd, "ok pong");
     else if (!strcmp(line, "checkpoint")) do_checkpoint(fd, arg);
     else if (!strcmp(line, "rollback")) do_rollback(fd, arg);
+    else if (!strcmp(line, "stop")) do_stop(fd);
     else if (!strcmp(line, "list")) {
         char out[900];
         int n = snprintf(out, sizeof out, "clean%s", current < 0 ? "*" : "");
@@ -527,11 +553,11 @@ static void read_control(int fd) {
     static char buf[256];
     static size_t used;
     ssize_t n;
-    while ((n = read(fd, buf + used, sizeof buf - 1 - used)) > 0) {
+    while (!stopping && (n = read(fd, buf + used, sizeof buf - 1 - used)) > 0) {
         char *nl;
         used += n;
         buf[used] = 0;
-        while ((nl = strchr(buf, '\n'))) {
+        while (!stopping && (nl = strchr(buf, '\n'))) {
             *nl = 0;
             handle_command(fd, buf);
             used -= nl + 1 - buf;
@@ -575,9 +601,11 @@ int main(void) {
             if (pid == session) done = 1;
         if (done) break;
         if (cfd >= 0) read_control(cfd);
+        if (stopping) break;
     }
 
-    printf("[CodexOS] Main agent exited. Powering off MicroVM...\n");
+    if (stopping) reset_terminal();
+    printf("\n[CodexOS] %s. Powering off MicroVM...\n", stopping ? "Stopped by host" : "Main agent exited");
     fflush(stdout);
     tcdrain(STDOUT_FILENO);                         /* 等序列埠送完，避免與核心訊息交錯 */
     sync();

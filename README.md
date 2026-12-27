@@ -2,23 +2,44 @@
 
 **CodexOS** 是一套專為自主程式碼代理人（Coding Agent）設計的極簡化 Linux 核心與快照型執行環境。透過深度裁剪 Linux 6.12 核心與自研輕量化 `PID 1` 初始化程式（`codex-init`），在 QEMU MicroVM（KVM）架構下實現百毫秒級冷啟動與極低記憶體開銷。
 
-## 專案進度（2026-12-23）
+## 專案進度（2026-12-27）
 
 | 目標 | 要求 | 實測 | 狀態 |
 | :--- | ---: | ---: | :---: |
-| 冷啟動（到提示字元） | < 500 ms | 137 ms | ✅ |
-| 閒置記憶體（未執行 Codex） | < 64 MB | 33.4 MB | ✅ |
+| 冷啟動（到提示字元） | < 500 ms | 139 ms | ✅ |
+| 閒置記憶體（未執行 Codex） | < 64 MB | 33.2 MB | ✅ |
 | 核心 `vmlinux` | < 10 MB | 8.12 MB | ✅ |
 | 基礎系統 BaseOS | < 30 MB | 2.8 MB | ✅ |
-| 狀態回滾 | < 50 ms | 1.2 ms（Codex 使用後 24.5 ms） | ✅ |
+| 狀態回滾 | < 50 ms | 2.2 ms（Codex 使用後 24.5 ms） | ✅ |
 
-**已完成：** 核心裁剪與 `initcall_debug` 分析、自研 PID 1、`eth0` 網路、OverlayFS 分層、Checkpoint／Rollback、Codex CLI 實際執行、與 Ubuntu VM 的對照測試。
+**已完成：** 核心裁剪與 `initcall_debug` 分析、自研 PID 1、`eth0` 網路、OverlayFS 分層、Checkpoint／Rollback、Codex CLI 實際執行、CodexOS／Ubuntu VM／Docker 三組對照測試、主機端停止指令、Makefile。
 
 **尚未完成：**
 - [ ] 以真實帳號在裁剪後的核心上重新驗證 Codex（目前只通過自動測試）
-- [ ] Docker 對照組
 - [ ] `strace` 系統呼叫分析
+- [ ] 專案工作區（把主機的原始碼掛進 VM）
 - [ ] Firecracker（目前使用 QEMU microvm）
+
+---
+
+## 常用指令（Makefile）
+
+在 WSL2 的專案目錄執行（尚未安裝 `make` 時先執行 `sudo apt install make`），直接輸入 `make` 會列出全部指令：
+
+| 指令 | 用途 |
+| :--- | :--- |
+| `make run` | 啟動並進入 shell（`make run MEM=2048` 可調整記憶體） |
+| `make codex` | 啟動並進入 Codex CLI |
+| `make checkpoint NAME=名稱` | 儲存目前環境 |
+| `make rollback NAME=名稱` | 還原；省略 `NAME` 則回到剛開機的狀態 |
+| `make list` | 列出 checkpoint |
+| `make stop` | 關閉執行中的 VM |
+| `make layers` | 產生 `toolchain.squashfs` 與 `codex.squashfs` |
+| `make build` | 重新建置並更新 `vmlinux`、`rootfs.squashfs` |
+| `make test` | 執行自動測試 |
+| `make benchmark` | 執行對照測試 |
+
+`checkpoint`、`rollback`、`list`、`stop` 要在**另一個** WSL 終端機執行。細節見以下各節。
 
 ---
 
@@ -30,6 +51,7 @@
 | **`rootfs.squashfs`** | 唯讀基礎根檔案系統（`BaseOS.sqfs`） | 內含靜態連結 `/sbin/codex-init`（PID 1）與 BusyBox 基礎工具（僅 2.7 MB） |
 | **`toolchain.squashfs`** | 開發工具層（Toolchain） | Python 3.12／pytest、GCC／make、Git（約 76 MB，可省略） |
 | **`codex.squashfs`** | Codex CLI 層 | OpenAI 官方 Rust 版 Codex CLI 0.180.0（約 131 MB，可省略） |
+| **`Makefile`** | 常用指令入口 | 啟動、快照、關機、建置與測試，直接輸入 `make` 會列出說明 |
 | **`codexos-repo/`** | 系統原始碼與建置設定檔 | `codex-init.c`（PID 1）、`board/codexos/`（核心設定與補丁）、`scripts/`（建置、控制、測試）、`docs/`（測試數據） |
 
 ### 取得專案
@@ -39,7 +61,7 @@
 本文以 `/mnt/d/CodeOS` 為專案目錄，若放在其他位置，請將指令中的路徑換成自己的：
 
 ```bash
-sudo apt install git python3 qemu-system-x86 fakeroot squashfs-tools curl
+sudo apt install git make python3 qemu-system-x86 fakeroot squashfs-tools curl
 git clone https://github.com/GH41318103/CodeOS.git /mnt/d/CodeOS
 ```
 
@@ -47,17 +69,18 @@ git clone https://github.com/GH41318103/CodeOS.git /mnt/d/CodeOS
 
 ```bash
 cd /mnt/d/CodeOS
-bash codexos-repo/scripts/build_layers.sh
+make layers
 ```
 
 完成後的資料夾：
 
 ```text
 CodeOS/
+├── Makefile
 ├── vmlinux
 ├── rootfs.squashfs
-├── toolchain.squashfs   ← 由 build_layers.sh 產生
-├── codex.squashfs       ← 由 build_layers.sh 產生
+├── toolchain.squashfs   ← 由 make layers 產生
+├── codex.squashfs       ← 由 make layers 產生
 ├── downloads/           ← 下載檔，可刪除
 └── codexos-repo/
 ```
@@ -66,7 +89,7 @@ CodeOS/
 
 **方式一：下載現成的映像檔**
 
-若本專案的 GitHub **Releases** 頁面有提供，下載後放到上述位置即可。
+若本專案的 GitHub **Releases** 頁面有提供，下載後放到上述位置即可。v0.2.0 的 `rootfs.squashfs` 不支援 `make stop`，請使用儲存庫中的版本。
 
 **方式二：自行建置**
 
@@ -81,8 +104,7 @@ CodeOS/
 2. 建置並複製映像檔：
    ```bash
    cd /mnt/d/CodeOS
-   bash codexos-repo/scripts/build.sh && \
-   cp -v $HOME/codexos-build/buildroot-2025.02/output/images/{vmlinux,rootfs.squashfs} .
+   make build
    ```
 
 ---
@@ -102,15 +124,16 @@ cd /mnt/d/CodeOS
 
 進入 shell：
 ```bash
-python3 codexos-repo/scripts/codexosctl.py start
+make run
 ```
 
 直接進入 Codex CLI（正常結束 Codex 會關機；異常結束則改進 shell）：
 ```bash
-python3 codexos-repo/scripts/codexosctl.py start --codex
+make codex
 ```
 
-* `--mem 2048` 可調整記憶體（預設 1024 MB）；`--cmd "指令"` 可在開機後執行指定指令，結束後自動關機。
+* 加上 `MEM=2048` 可調整記憶體（預設 1024 MB），例如 `make codex MEM=2048`。
+* 要在開機後執行指定指令、結束後自動關機，請用 `python3 codexos-repo/scripts/codexosctl.py start --cmd "指令"`。
 * 只有 `vmlinux` 與 `rootfs.squashfs` 時也能開機，只是沒有開發工具與 Codex。
 
 ### 3. 確認成功進入系統
@@ -128,7 +151,7 @@ python3 codexos-repo/scripts/codexosctl.py start --codex
 
 ### 4. 登入 Codex
 
-以 `--codex` 啟動後選擇登入方式：
+以 `make codex` 啟動後選擇登入方式：
 
 * **ChatGPT 帳號：** 選 **2. Sign in with Device Code**，用瀏覽器開啟畫面上的網址並輸入代碼。若被拒絕，請先到 ChatGPT「設定 → 安全性與登入」最下方，開啟裝置代碼登入。選項 1 需要瀏覽器連回 VM，目前沒有設定連接埠轉送，請勿使用。
 * **API 金鑰：** 選 **3**，依用量計費。也可以在 Host 設定環境變數 `OPENAI_API_KEY`，它會傳入 VM 而不寫進映像檔；進入 shell 後執行：
@@ -145,27 +168,27 @@ Codex 在 VM 內執行指令前不會逐一詢問（YOLO mode）。VM 沒有掛�
 VM 執行時，在**另一個** WSL 終端機先切換資料夾，再依需要**逐行**執行：
 
 ```bash
-cd /mnt/d/CodeOS/codexos-repo/scripts
+cd /mnt/d/CodeOS
 ```
 
 儲存目前環境（名稱自訂）：
 ```bash
-python3 codexosctl.py checkpoint before-fix
+make checkpoint NAME=before-fix
 ```
 
 列出 checkpoint（`*` 為目前所在）：
 ```bash
-python3 codexosctl.py list
+make list
 ```
 
 還原到該 checkpoint：
 ```bash
-python3 codexosctl.py rollback before-fix
+make rollback NAME=before-fix
 ```
 
 還原到剛開機的乾淨狀態（Codex 的登入也會消失）：
 ```bash
-python3 codexosctl.py rollback
+make rollback
 ```
 
 回滾不必重開機，但會**結束 VM 內所有執行中的程式**，再重新開啟 shell（或 Codex）。所有內容（含 checkpoint）都放在記憶體，關機後就會消失，請先把成果推送到 Git 等外部位置。
@@ -210,8 +233,16 @@ python3 codexosctl.py rollback
   ```
   `codex-init` 偵測到主行程結束後，會自動同步快取並呼叫系統關機（`reboot(RB_POWER_OFF)`），安全返回宿主機終端機。
 
-* **使用 `--codex` 啟動時：**
+* **使用 `make codex` 啟動時：**
   在 Codex 輸入 `/quit`，Codex 正常結束後會自動關機。
+
+* **從主機端關機：**
+  在另一個 WSL 終端機執行：
+  ```bash
+  cd /mnt/d/CodeOS
+  make stop
+  ```
+  VM 內的程式會收到 `SIGTERM`，最多有 1 秒可以收尾，之後強制結束並關機。VM 內未傳出的檔案與 checkpoint 會消失。
 
 * **強制中斷（備用）：**
   若系統無回應，可依序按下鍵盤 **`Ctrl + A`**，放開後再按 **`X`** 鍵即可強制關閉 QEMU 視窗。
@@ -220,29 +251,25 @@ python3 codexosctl.py rollback
 
 ## 五、 修改 `codex-init.c` 後如何重新打包更新
 
-若修改了 `codexos-repo/codex-init.c`，在宿主機 `/mnt/d/CodeOS` 執行以下指令即可靜態編譯並更新映像檔（請先在虛擬機輸入 `exit` 關機）。
-編譯結果會直接寫入 `rootfs-overlay`，之後重新建置時才不會被舊版蓋掉：
+先關閉執行中的 VM，再執行：
 
 ```bash
-$HOME/codexos-build/buildroot-2025.02/output/host/bin/x86_64-buildroot-linux-gnu-gcc \
-  -static -Os codexos-repo/codex-init.c -o codexos-repo/board/codexos/rootfs-overlay/sbin/codex-init && \
-rm -rf /tmp/rootfs-work && \
-unsquashfs -no-xattrs -d /tmp/rootfs-work rootfs.squashfs && \
-cp codexos-repo/board/codexos/rootfs-overlay/sbin/codex-init /tmp/rootfs-work/sbin/codex-init && \
-chmod 755 /tmp/rootfs-work/sbin/codex-init && \
-mksquashfs /tmp/rootfs-work rootfs.squashfs -comp zstd -noappend -all-root -quiet
+cd /mnt/d/CodeOS
+make build
 ```
+
+它會重新編譯 `codex-init.c`、打包並更新 `rootfs.squashfs`。已經建置過時約 20 秒；第一次執行會下載並編譯完整工具鏈，需要的套件見第一節「自行建置」。
 
 ## 六、 修改 `configs` 後如何重新建置與更新映像檔
 
 當你修改了 `codexos-repo/configs/codexos_defconfig`（套件或 RootFS 設定）或 `codexos-repo/board/codexos/linux.defconfig`（Linux 核心設定）後，請先在虛擬機輸入 `exit` 關機，再於 WSL2 終端機重新建置。
 
 ### 一鍵建置（推薦）
-`build.sh` 會載入設定，並重新編譯 `codex-init.c`、核心與根檔案系統，完成後再把映像檔複製回來：
+`make build` 會呼叫 `build.sh` 載入設定，重新編譯 `codex-init.c`、核心與根檔案系統，完成後再把映像檔複製回來：
 
 ```bash
-bash /mnt/d/CodeOS/codexos-repo/scripts/build.sh && \
-cp -v $HOME/codexos-build/buildroot-2025.02/output/images/{vmlinux,rootfs.squashfs} /mnt/d/CodeOS/
+cd /mnt/d/CodeOS
+make build
 ```
 
 若只想重建其中一部分，改用以下手動步驟：
@@ -280,32 +307,39 @@ make BR2_EXTERNAL=/mnt/d/CodeOS/codexos-repo codexos_defconfig
 
 先切換資料夾：
 ```bash
-cd /mnt/d/CodeOS/codexos-repo/scripts
+cd /mnt/d/CodeOS
 ```
 
-實際開機驗證所有功能（11 項，約 25 秒，需要網路）：
+實際開機驗證所有功能（14 項，約 35 秒，需要網路）：
 ```bash
-python3 test_vm.py
+make test
 ```
 
-CodexOS／Ubuntu VM／Docker 對照（可加 `--only docker` 只測其中一組）：
+CodexOS／Ubuntu VM／Docker 對照，結果會寫入 `codexos-repo/docs/benchmark.json`：
 ```bash
-python3 benchmark.py --output ../docs/benchmark.json
+make benchmark
+```
+
+只測其中一組：
+```bash
+python3 codexos-repo/scripts/benchmark.py --only docker --output codexos-repo/docs/benchmark.json
 ```
 
 Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載約 580 MB 映像到 `downloads/`；Docker 對照組需要目前使用者有權限執行 `docker`。
 
-實測中位數（2026-12-23，WSL2 + KVM，VM 皆為 2 vCPU、1024 MB，映像放在記憶體；原始數據見 `codexos-repo/docs/benchmark.json`）：
+實測中位數（CodexOS 與 Docker 為 2026-12-27，Ubuntu 為 2026-12-23；WSL2 + KVM，每組皆限制 2 vCPU、1024 MB；VM 映像放在記憶體，Docker 使用預設儲存位置；原始數據見 `codexos-repo/docs/benchmark.json`）：
 
 | 環境 | 冷啟動 | 閒置記憶體 | 還原成乾淨狀態 | 核心檔案 | 系統映像 |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| CodexOS | 137 ms | 33.4 MB | 1.2 ms | 7.7 MB（未壓縮） | 2.7 MB + 工具與 Codex 206.8 MB |
+| CodexOS | 139 ms | 33.2 MB | 2.2 ms | 7.7 MB（未壓縮） | 2.7 MB + 工具與 Codex 206.8 MB |
 | Ubuntu 24.04 VM | 9161 ms | 299.4 MB | 8809 ms | 14.4 MB（壓縮） | 1638 MB（磁碟使用量） |
-| Docker | 尚未測試 | | | | |
+| Docker（ubuntu:24.04） | 245 ms | 1.4 MB | 495 ms | 共用 Host 核心 | 74.6 MB（展開後，不含開發工具） |
 
 * 此表的 MB 以 1024×1024 位元組計，核心的 7.7 MB 即前文的 8.12 MB（以 1,000,000 位元組計）。
-* 冷啟動量到出現 shell 提示字元（Ubuntu 為 `login:`），不含 Codex 本身的啟動時間。
-* Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次。
+* 冷啟動量到出現 shell 提示字元（Ubuntu 為 `login:`，Docker 為容器內第一個輸出），不含 Codex 本身的啟動時間。
+* Ubuntu 的還原方式是丟棄差異磁碟後重新開機。CodexOS 測 5 次開機、15 次回滾；Ubuntu 各測 3 次；Docker 各測 10 次。
+* Docker 的還原方式是刪除容器後重新建立。
+* Docker 的閒置記憶體只有容器內的行程，不含共用的 Host 核心與 Docker 背景服務；CodexOS 與 Ubuntu VM 則包含各自的核心，所以不能直接比較。容器與 Host 共用核心，隔離程度也低於 VM。
 
 ### 核心裁剪與開機剖析
 
@@ -323,6 +357,6 @@ Ubuntu 對照組需要 `sudo apt install cloud-image-utils`，第一次會下載
 
 以上數字取自 Codex 的回報。bug 由 Codex 自己放入，所以這項測試證明的是「建立、執行測試、修改、再測試」的流程能在 CodexOS 內完成，不代表它對未知 bug 的除錯能力。
 
-登入 Codex 並實際使用後，建立 checkpoint 花 123.0 ms，回滾花 24.5 ms（目標 50 ms；各 1 次）。比上表的 1 ms 久，因為上表是在只有 shell 的情況下測量。
+登入 Codex 並實際使用後，建立 checkpoint 花 123.0 ms，回滾花 24.5 ms（目標 50 ms；各 1 次）。比上表的 2 ms 久，因為上表是在只有 shell 的情況下測量。
 
 回滾實測（使用者以真實 ChatGPT 帳號手動操作）：登入後建立 checkpoint，讓 Codex 建立檔案，再執行 `rollback logged-in`，環境成功還原。
