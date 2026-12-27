@@ -7,6 +7,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from codexosctl import stop
 from vm import VM
 
 
@@ -171,6 +172,41 @@ class CodexSessionTest(unittest.TestCase):
         with VM(session="codex", layers=False) as vm:       # 沒有 codex 執行檔
             vm.expect(rb"type 'exit'", 20)
             vm.wait_prompt()
+
+
+class StopTest(unittest.TestCase):
+    def assert_stops(self, vm, limit_ms):
+        text, ms = stop(vm.sock)
+        self.assertEqual(text, "ok stop")
+        self.assertLess(ms, limit_ms)
+        self.assertEqual(vm.proc.wait(5), 0)
+        vm.expect(rb"Stopped by host. Powering off")
+
+    def test_stop_idle_shell(self):
+        with VM() as vm:
+            vm.wait_prompt()
+            self.assert_stops(vm, 3000)
+
+    def test_stop_lets_programs_finish_and_kills_stubborn_ones(self):
+        with VM() as vm:
+            vm.wait_prompt()
+            vm.send("(trap 'echo CLEAN''UP >/dev/ttyS0; exit' TERM; while :; do sleep 0.1; done) & "
+                    "(trap '' TERM HUP; echo REA''DY; while :; do sleep 1; done)")
+            vm.expect(rb"READY")
+            text, ms = stop(vm.sock)
+            self.assertEqual(text, "ok stop")
+            self.assertLess(ms, 3000)
+            vm.expect(rb"CLEANUP.*Stopped by host")
+            self.assertEqual(vm.proc.wait(5), 0)
+
+    def test_stop_while_codex_is_open(self):
+        with VM(session="codex", env={"COLUMNS": "100", "LINES": "30"}) as vm:
+            vm.expect(rb"(?i)sign in", 20)
+            self.assert_stops(vm, 3000)
+            # Host 的終端機要離開替代畫面並關閉滑鼠回報
+            for mode in (b"\x1b[?1049", b"\x1b[?1003"):
+                self.assertIn(mode + b"h", vm.log)
+                self.assertGreater(vm.log.rfind(mode + b"l"), vm.log.rfind(mode + b"h"))
 
 
 class BareTest(unittest.TestCase):

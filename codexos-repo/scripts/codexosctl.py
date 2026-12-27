@@ -5,6 +5,7 @@
   codexosctl.py checkpoint 名稱                              儲存目前環境
   codexosctl.py rollback [名稱]                              還原（省略名稱 = 剛開機的乾淨狀態）
   codexosctl.py list                                         列出 checkpoint（* 為目前所在）
+  codexosctl.py stop                                         關機（VM 內未傳出的檔案會消失）
 
 若環境變數有 OPENAI_API_KEY，start 會經由 fw_cfg 傳入 VM，不會寫入映像檔。
 """
@@ -63,6 +64,24 @@ def request(sock, line, timeout=30):
                 raise ConnectionError("VM 已關閉")
             data += chunk
         return data.decode().strip(), (time.perf_counter() - start) * 1000
+
+
+def stop(sock, timeout=15):
+    """要求 VM 正常關機，等到 QEMU 結束才回傳；回傳 (回應, 毫秒)。"""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(timeout)
+        s.connect(sock)
+        begin = time.perf_counter()
+        s.sendall(b"stop\n")
+        data = b""
+        try:
+            while chunk := s.recv(4096):        # QEMU 結束時連線會關閉
+                data += chunk
+                if data.startswith(b"error") and data.endswith(b"\n"):
+                    break
+        except ConnectionResetError:
+            pass
+        return data.decode().strip(), (time.perf_counter() - begin) * 1000
 
 
 def start(args):
@@ -129,6 +148,7 @@ def main():
     sub.add_parser("checkpoint").add_argument("name")
     sub.add_parser("rollback").add_argument("name", nargs="?", default="clean")
     sub.add_parser("list")
+    sub.add_parser("stop")
     args = parser.parse_args()
     if args.action == "start":
         start(args)
@@ -138,9 +158,11 @@ def main():
             sys.exit("名稱不可包含空白")
         line += " " + args.name
     try:
-        text, ms = request(args.socket, line)
+        text, ms = stop(args.socket) if args.action == "stop" else request(args.socket, line)
     except (FileNotFoundError, ConnectionRefusedError):
         sys.exit(f"找不到執行中的 CodexOS（{args.socket}）")
+    except TimeoutError:
+        sys.exit("VM 沒有回應；可在 VM 的終端機依序按 Ctrl+A、X 強制關閉")
     print(f"{text}（Host 端往返 {ms:.1f} ms）")
     sys.exit(0 if text.startswith("ok") else 1)
 

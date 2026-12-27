@@ -1,27 +1,27 @@
 {
   "codexos": {
     "cold_start_ms": {
-      "median": 137.3,
-      "min": 128.1,
-      "max": 159.0,
+      "median": 138.8,
+      "min": 135.2,
+      "max": 153.6,
       "runs": 5
     },
     "idle_memory_mb": {
-      "median": 33.4,
+      "median": 33.2,
       "min": 32.9,
-      "max": 33.5,
+      "max": 33.4,
       "runs": 5
     },
     "restore_ms": {
-      "median": 1.2,
-      "min": 0.7,
-      "max": 1.9,
+      "median": 2.2,
+      "min": 0.9,
+      "max": 2.7,
       "runs": 15
     },
     "restore_inside_vm_ms": {
-      "median": 0.9,
-      "min": 0.4,
-      "max": 1.1,
+      "median": 1.8,
+      "min": 0.5,
+      "max": 2.3,
       "runs": 15
     },
     "kernel_mb": 7.7,
@@ -52,5 +52,27 @@
     },
     "kernel_mb": 14.4,
     "base_image_mb": 1638
+  },
+  "docker": {
+    "cold_start_ms": {
+      "median": 244.5,
+      "min": 219.4,
+      "max": 435.0,
+      "runs": 10
+    },
+    "idle_memory_mb": {
+      "median": 1.4,
+      "min": 1.1,
+      "max": 1.8,
+      "runs": 10
+    },
+    "restore_ms": {
+      "median": 495.2,
+      "min": 458.9,
+      "max": 809.7,
+      "runs": 10
+    },
+    "kernel_mb": null,
+    "base_image_mb": 74.6
   }
 }

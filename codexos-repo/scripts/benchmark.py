@@ -151,20 +151,23 @@ def bench_docker(runs, _work):
     name = "codexos-bench"
     if subprocess.run(["docker", "image", "inspect", DOCKER_IMAGE], capture_output=True).returncode:
         docker("pull", DOCKER_IMAGE)
-    boot, memory, restore = [], [], []
+    boot, memory, restore, clients = [], [], [], []
 
     def launch():
-        docker("run", "-d", "--name", name, "--memory", "1024m", "--cpus", "2",
-               DOCKER_IMAGE, "sleep", "infinity")
-        docker("exec", name, "echo", "ready")
+        """啟動容器，容器內第一個輸出出現時就回傳，不含結束與刪除的時間。"""
+        proc = subprocess.Popen(
+            ["docker", "run", "--name", name, "--memory", "1024m", "--cpus", "2",
+             DOCKER_IMAGE, "sh", "-c", "echo ready; exec sleep infinity"], stdout=subprocess.PIPE)
+        clients.append(proc)
+        if proc.stdout.readline() != b"ready\n":
+            raise OSError("容器無法啟動")
 
     subprocess.run(["docker", "rm", "-f", name], capture_output=True)
     for _ in range(runs):
-        start = time.perf_counter()
-        docker("run", "--rm", "--memory", "1024m", "--cpus", "2", DOCKER_IMAGE, "echo", "ready")
-        boot.append((time.perf_counter() - start) * 1000)
-        launch()
         try:
+            start = time.perf_counter()
+            launch()
+            boot.append((time.perf_counter() - start) * 1000)
             time.sleep(1)
             usage = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", name).split("/")[0].strip()
             value, unit = re.match(r"([\d.]+)(\w+)", usage).groups()
@@ -176,9 +179,14 @@ def bench_docker(runs, _work):
             restore.append((time.perf_counter() - start) * 1000)
         finally:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            for proc in clients:
+                proc.communicate()
+            clients.clear()
+    # docker image inspect 的 Size 可能是壓縮後的大小，所以直接量展開後的根目錄
+    size = docker("run", "--rm", DOCKER_IMAGE, "du", "-sxb", "/").split()[0]
     return {"cold_start_ms": summary(boot), "idle_memory_mb": summary(memory),
             "restore_ms": summary(restore), "kernel_mb": None,
-            "base_image_mb": round(int(docker("image", "inspect", "-f", "{{.Size}}", DOCKER_IMAGE)) / MB, 1)}
+            "base_image_mb": round(int(size) / MB, 1)}
 
 
 def main():
